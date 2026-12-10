@@ -3752,6 +3752,20 @@ func (s *Server) healthz(opts *HealthzOptions) *HealthStatus {
 		return health
 	}
 
+	// Not reported to liveness probes, since a restart can't recover from it.
+	if !opts.JSEnabledOnly && !opts.JSEnabled {
+		if err := s.expiredTrustedOperatorsError(); err != nil {
+			health.StatusCode = http.StatusServiceUnavailable
+			health.Status = na
+			if !details {
+				health.Error = err.Error()
+			} else {
+				health.Errors = append(health.Errors, HealthzError{Type: HealthzErrorConn, Error: err.Error()})
+			}
+			return health
+		}
+	}
+
 	sopts := s.getOpts()
 
 	// If JS is not enabled in the config, we stop.
