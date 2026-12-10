@@ -4961,3 +4961,53 @@ func TestAccountUserPermissionsAccountFunctionsNotResolved(t *testing.T) {
 	require_False(t, c.perms.sub.deny.HasInterest("deny."+hash+".x"))
 	require_True(t, c.perms.sub.deny.HasInterest("deny.{{account-hash()}}.x"))
 }
+
+func TestAccountQueueSubUnsubscribeClosesShadowSubs(t *testing.T) {
+	conf := createConfFile(t, []byte(`
+		listen: 127.0.0.1:-1
+		accounts {
+			A {
+				users = [{user: a, password: a}]
+				exports = [{stream: "out.>"}]
+			}
+			B {
+				users = [{user: b, password: b}]
+				imports = [{stream: {account: A, subject: "out.>"}}]
+			}
+		}
+	`))
+	s, _ := RunServerWithConfig(conf)
+	defer s.Shutdown()
+
+	nc := natsConnect(t, s.ClientURL(), nats.UserInfo("b", "b"))
+	defer nc.Close()
+	qsub := natsQueueSubSync(t, nc, "out.>", "workers")
+	natsFlush(t, nc)
+
+	var c *client
+	checkFor(t, time.Second, 10*time.Millisecond, func() error {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		for _, cli := range s.clients {
+			c = cli
+			return nil
+		}
+		return fmt.Errorf("client not registered yet")
+	})
+
+	c.mu.Lock()
+	require_Equal(t, len(c.subs), 1)
+	var sub *subscription
+	for _, sub = range c.subs {
+	}
+	shadows := append([]*subscription(nil), sub.shadow...)
+	c.mu.Unlock()
+	require_Equal(t, len(shadows), 1)
+	require_False(t, shadows[0].isClosed())
+
+	require_NoError(t, qsub.Unsubscribe())
+	natsFlush(t, nc)
+
+	require_True(t, sub.isClosed())
+	require_True(t, shadows[0].isClosed())
+}

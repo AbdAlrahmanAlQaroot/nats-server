@@ -3604,6 +3604,7 @@ func (c *client) unsubscribe(acc *Account, sub *subscription, force, remove bool
 
 	// Process shadow subs if we have them.
 	for _, nsub := range shadowSubs {
+		nsub.close()
 		if err := nsub.im.acc.sl.Remove(nsub); err != nil {
 			c.Debugf("Could not remove shadow import subscription for account %q", nsub.im.acc.Name)
 		}
